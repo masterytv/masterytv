@@ -25,7 +25,7 @@ The retention thesis: coaching products die at the ~3-week cliff because solo se
 
 - **Next.js (App Router) + TypeScript strict + Tailwind v4 + Framer Motion.** ~185 TS/TSX files in `src/`.
 - **Supabase** project `masterytv-website`, ref **`lwmadssysqcwbsoiaokc`**. **Edge functions deploy via the Supabase CLI, NOT Vercel.**
-- **Vercel** project `mastery-tv` (Hobby) — hosts the Next app; `staging` branch → `staging.relatti.com`.
+- **Vercel** project `mastery-tv` (Hobby) — hosts the Next app; `staging` branch → `staging.relatti.com`. **The binding limit is 4h/mo Fluid Active CPU (hit 2026-10-27) — read [VERCEL_HOBBY_BUDGET.md](VERCEL_HOBBY_BUDGET.md) before adding per-request server work. AI crawlers are blocked site-wide (founder decision 2026-10-27).**
 - Migration history is unreliable (44 remote vs few committed); baseline snapshot at `supabase/migrations/20260616000000_baseline_pre_relatti.sql`. See `migration-history-gap` memory.
 - **Multi-vertical by design:** one modular app → many domains, verticals-as-config (5-layer: workspace · program · surface · module · theme). Brand resolves from host / `?brand=` (`relatti` vs `masterytv`).
 
@@ -61,6 +61,7 @@ Read **only** what the task needs. (⭐ = current source of truth.)
 | Launching a NEW vertical | ⭐ [VERTICAL_PLAYBOOK.md](VERTICAL_PLAYBOOK.md) (research experience FIRST) |
 | **Integration coaching** — public brand **HEARD** (youheard.org), `BrandId` `heard`, slug `integration` (proposed Stage 3 — transformational/anomalous-experience) | ⭐ [INTEGRATION_SPRINT.md](INTEGRATION_SPRINT.md) (build order, Gate 3 pending) → [INTEGRATION_EXPERIENCE.md](INTEGRATION_EXPERIENCE.md) (✅ Gate 0.5 approved) → [INTEGRATION_DISCOVERY.md](INTEGRATION_DISCOVERY.md) (research + risk). Rides the Project Profound corpus (separate Supabase project). |
 | **Any UI/CSS/.tsx work** | ⭐ [BRAND.md](BRAND.md) — **mandatory before touching styles** (§14 bans hardcoded hex, emoji, Sparkles icon) |
+| Per-request server work / Vercel caps / bot & crawler policy | ⭐ [VERCEL_HOBBY_BUDGET.md](VERCEL_HOBBY_BUDGET.md) — **mandatory before new SSR, middleware or crons** |
 | Coach behavior / safety | [COACHING_BRAIN.md](COACHING_BRAIN.md), [COACHING_GUARDRAILS.md](COACHING_GUARDRAILS.md) |
 | Assessment internals | [DECODED_SCHEMA.md](DECODED_SCHEMA.md), [DECODED_SCORING.md](DECODED_SCORING.md), [DECODED_ARCHETYPES.md](DECODED_ARCHETYPES.md), [DECODED_REPORT_STRUCTURE.md](DECODED_REPORT_STRUCTURE.md), [DECODED_CARD_DESIGN_SPEC.md](DECODED_CARD_DESIGN_SPEC.md) |
 | Engine tech-stack (pre-detour product framing is dead) | [ARCHITECTURE.md](ARCHITECTURE.md) — engine sections only |
