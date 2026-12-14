@@ -50,12 +50,16 @@ import {
 import { ANONYMOUS_RETENTION_DAYS } from "@/lib/heard/retention";
 import { appendDictated, ACCOUNT_MAX_CHARS } from "@/lib/heard/dictation";
 import Dictate from "./Dictate";
+import { useCaptcha } from "@/components/captcha";
 
 export default function TellItBox() {
   const router = useRouter();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Supabase enforces CAPTCHA on anonymous sign-in too. A missing or spent
+  // token fails the sign-in, which takes the held-text fallback to /login.
+  const captcha = useCaptcha();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,8 +87,9 @@ export default function TellItBox() {
           // Attributes the row the same way a real signup does — the trigger
           // reads `signup_brand` before it branches on `is_anonymous`, so an
           // anonymous account is not an unattributed one.
-          options: { data: { signup_brand: "heard" } },
+          options: { data: { signup_brand: "heard" }, captchaToken: captcha.token },
         });
+        captcha.reset();
         if (error) {
           // The held text survives the detour and the chat page collects it
           // once they land back.
@@ -147,6 +152,8 @@ export default function TellItBox() {
         want to keep this. Without one, this is deleted{" "}
         {ANONYMOUS_RETENTION_DAYS} days after your last message.
       </p>
+
+      {captcha.widget}
 
       <button
         type="submit"

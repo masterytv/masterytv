@@ -7,6 +7,7 @@ import { RelattiMark } from "@/components/relatti/RelattiMark";
 import { FloatingThemeToggle } from "@/components/floating-theme-toggle";
 import { byBrand, BRANDS, type BrandId } from "@/lib/platform/brand";
 import { LEGAL_VERSION } from "@/lib/platform/legal";
+import { useCaptcha } from "@/components/captcha";
 
 /**
  * LoginPanel — the clean, brand-aware auth entry (no marketing).
@@ -77,6 +78,7 @@ export default function LoginPanel({
   const [acceptedLegal, setAcceptedLegal] = useState(false);
 
   const supabase = createClient();
+  const captcha = useCaptcha();
 
   // Post-auth destination: intended `next` (e.g. /assess) wins, else dashboard
   // (preserving invite context). Passed to /auth/callback for OAuth + email.
@@ -125,8 +127,10 @@ export default function LoginPanel({
             signup_brand: brandId,
           },
           emailRedirectTo: callbackUrl(window.location.origin),
+          captchaToken: captcha.token,
         },
       });
+      captcha.reset();
 
       if (signUpError) {
         if (signUpError.message.includes("already registered")) {
@@ -155,7 +159,12 @@ export default function LoginPanel({
 
       window.location.href = redirectTo;
     } else {
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+        options: { captchaToken: captcha.token },
+      });
+      captcha.reset();
 
       if (signInError) {
         if (signInError.message.includes("Invalid login")) {
@@ -176,6 +185,10 @@ export default function LoginPanel({
   async function handleForgotPassword() {
     if (!email) {
       setError("Enter your email address first, then click forgot password.");
+      return;
+    }
+    if (!captcha.ready) {
+      setError("One moment, still verifying this browser. Try again in a second.");
       return;
     }
     setLoading(true);
@@ -202,7 +215,9 @@ export default function LoginPanel({
       // Carry the brand so the Send Email Hook can brand the reset email even
       // on localhost/staging (where the host alone resolves to the default).
       redirectTo: `${window.location.origin}/auth/callback?brand=${brandId}`,
+      captchaToken: captcha.token,
     });
+    captcha.reset();
     setLoading(false);
     if (resetError) {
       if (resetError.message.includes("security purposes") || resetError.message.includes("rate")) {
@@ -426,11 +441,13 @@ export default function LoginPanel({
                   </label>
                 )}
 
+                {captcha.widget}
+
                 {error && <p className="text-xs text-danger">{error}</p>}
 
                 <button
                   type="submit"
-                  disabled={loading || (mode === "signup" && !acceptedLegal)}
+                  disabled={loading || !captcha.ready || (mode === "signup" && !acceptedLegal)}
                   className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-text-inverse transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ background: "var(--color-primary)" }}
                 >
