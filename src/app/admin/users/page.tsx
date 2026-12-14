@@ -33,6 +33,14 @@ const BRAND_LABELS: Record<string, string> = {
   masterytv: "MasteryTV",
 };
 
+// Same rule as the before-user-created hook (hook_block_bot_signups): a Gmail
+// local part with 3+ dots. Flags any that got in before the hook was enabled.
+// docs/SECURITY_FAKE_SIGNUPS_2026-12-14.md.
+function looksLikeBot(email: string): boolean {
+  const [local, domain] = email.toLowerCase().split("@");
+  return (domain === "gmail.com" || domain === "googlemail.com") && (local.match(/\./g)?.length ?? 0) >= 3;
+}
+
 const ROLE_CONFIG = {
   superadmin: { label: "Super Admin", icon: ShieldCheck, color: "#a3a6ff" },
   admin: { label: "Admin", icon: Shield, color: "#34d399" },
@@ -181,6 +189,11 @@ export default function UsersPage() {
                     <td style={{ padding: "0.75rem 1rem" }}>
                       <div style={{ color: "var(--text-body)", fontWeight: 500 }}>{u.email}</div>
                       {u.name && <div style={{ color: "var(--text-hint)", fontSize: "0.72rem" }}>{u.name}</div>}
+                      {looksLikeBot(u.email) && (
+                        <span className="ad-brand-chip ad-brand-chip--bot" title="Dotted-Gmail signup pattern. See docs/SECURITY_FAKE_SIGNUPS_2026-12-14.md">
+                          Suspected bot
+                        </span>
+                      )}
                     </td>
                     <td style={{ padding: "0.75rem 1rem" }}>
                       {(() => {

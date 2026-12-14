@@ -387,6 +387,13 @@
   color: var(--text-hint);
 }
 
+/* Dotted-Gmail bot pattern (looksLikeBot in admin/users/page.tsx). */
+.ad-brand-chip--bot {
+  margin-top: 0.25rem;
+  background: color-mix(in oklch, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+}
+
 /* Derived (not stamped at write time) — best-effort attribution reads softer. */
 .ad-brand-chip--derived {
   opacity: 0.75;
