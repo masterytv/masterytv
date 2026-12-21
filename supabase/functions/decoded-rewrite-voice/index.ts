@@ -12,7 +12,7 @@
  *   2. Check for existing version (idempotent — return if already complete)
  *   3. Load original report's scores + archetype from assessment data
  *   4. Run buildRewritePipeline() with the requested voice
- *   5. Call GPT-4o for each section sequentially, updating progress
+ *   5. Call the OpenAI model (OPENAI_MODEL) for each section sequentially, updating progress
  *   6. Mark version as complete
  *
  * Architecture: DECODED_NARRATIVE_VOICES_ARCHITECTURE.md §3.3
@@ -24,11 +24,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createSupabaseClient, createSupabaseClientWithAuth } from "../_shared/supabase.ts";
 import { logLlmCost } from "../_shared/llm-cost.ts";
+import {
+  OPENAI_CHAT_URL,
+  OPENAI_MODEL,
+  openAIChatParams,
+  openAIUsage,
+  stripBoldMarkers,
+  type ReasoningEffort,
+} from "../_shared/openai-model.ts";
 import { handleCors, getCorsHeaders } from "../_shared/cors.ts";
 import { errorResponse, jsonResponse, logError, withRetry, isRetryableError } from "../_shared/errors.ts";
 
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-4o";
+const OPENAI_API_URL = OPENAI_CHAT_URL;
+const MODEL = OPENAI_MODEL;
+// "none": side-by-side 2026-12-21 (gpt-4o vs gpt-6-luna none/low vs
+// gpt-6.1-terra, 3 profiles x 2 sections) — luna at "none" matched or beat
+// gpt-4o on every section, "low" added nothing visible, and "none" is the only
+// effort that keeps temperature and leaves the whole section cap for output.
+const REASONING_EFFORT: ReasoningEffort = "none";
 const MAX_TOKENS_PER_SECTION = 2048;
 
 // Valid voice IDs — must match src/lib/decoded/report/voice/types.ts
@@ -359,7 +372,7 @@ async function generateSections(
 }
 
 /**
- * Generate a single report section using GPT-4o.
+ * Generate a single report section using the OpenAI model (OPENAI_MODEL).
  *
  * This is a simplified version of the pipeline for Edge Functions.
  * The full pipeline runs in src/lib and produces the system+user prompts.
@@ -422,14 +435,16 @@ Write section ${sectionId} in the ${voiceId} voice.`;
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: MODEL,
+      ...openAIChatParams({
+        reasoningEffort: REASONING_EFFORT,
+        temperature: 0.7,
+        maxTokens: MAX_TOKENS_PER_SECTION,
+      }),
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      max_tokens: MAX_TOKENS_PER_SECTION,
       response_format: { type: "json_object" },
-      temperature: 0.7,
     }),
     signal: AbortSignal.timeout(60000), // 60s per section
   });
@@ -445,10 +460,7 @@ Write section ${sectionId} in the ${voiceId} voice.`;
       userId: cost.userId,
       purpose: "decoded-rewrite-voice",
       model: MODEL,
-      usage: {
-        input_tokens: data.usage?.prompt_tokens ?? 0,
-        output_tokens: data.usage?.completion_tokens ?? 0,
-      },
+      usage: openAIUsage(data.usage),
       metadata: { section_id: sectionId, voice_id: voiceId },
     });
   }
@@ -458,7 +470,7 @@ Write section ${sectionId} in the ${voiceId} voice.`;
     throw new Error("Empty response from OpenAI");
   }
 
-  const parsed = JSON.parse(content);
+  const parsed = stripBoldMarkers(JSON.parse(content));
 
   // Ensure required fields exist
   return {
@@ -474,7 +486,7 @@ Write section ${sectionId} in the ${voiceId} voice.`;
 }
 
 /**
- * Generate a v2 structured section using GPT-4o.
+ * Generate a v2 structured section using the OpenAI model (OPENAI_MODEL).
  *
  * Takes the original structured JSON and rewrites all prose fields
  * (narratives, descriptions, tldr, etc.) in the requested voice,
@@ -539,14 +551,16 @@ Rewrite this section in the ${voiceId} voice. Return the same JSON structure wit
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: MODEL,
+      ...openAIChatParams({
+        reasoningEffort: REASONING_EFFORT,
+        temperature: 0.7,
+        maxTokens: MAX_TOKENS_PER_SECTION,
+      }),
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      max_tokens: MAX_TOKENS_PER_SECTION,
       response_format: { type: "json_object" },
-      temperature: 0.7,
     }),
     signal: AbortSignal.timeout(60000),
   });
@@ -562,10 +576,7 @@ Rewrite this section in the ${voiceId} voice. Return the same JSON structure wit
       userId: cost.userId,
       purpose: "decoded-rewrite-voice",
       model: MODEL,
-      usage: {
-        input_tokens: data.usage?.prompt_tokens ?? 0,
-        output_tokens: data.usage?.completion_tokens ?? 0,
-      },
+      usage: openAIUsage(data.usage),
       metadata: { section_id: sectionId, voice_id: voiceId },
     });
   }
@@ -575,7 +586,7 @@ Rewrite this section in the ${voiceId} voice. Return the same JSON structure wit
     throw new Error("Empty response from OpenAI");
   }
 
-  const parsed = JSON.parse(content);
+  const parsed = stripBoldMarkers(JSON.parse(content));
 
   return {
     title: originalTitle,

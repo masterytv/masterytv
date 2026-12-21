@@ -9,6 +9,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { getOpenAIModel } from '@/lib/openai-model';
 import type { ProgramId } from '@/lib/platform/brand';
 import { MONEY_MAPS } from '@/lib/decoded/instruments/money-maps';
 import {
@@ -131,7 +132,9 @@ export async function generateReport(assessmentId: string): Promise<GenerateRepo
       user_id: user.id,
       program: assessment.program,
       sections: {},
-      generation_model: 'gpt-4o',
+      // Placeholder until decoded-generate-report stamps the model(s) that
+      // actually served the run (its final save overwrites this).
+      generation_model: getOpenAIModel(),
       report_version: 2,
     })
     .select('id')

@@ -12,7 +12,7 @@
  *
  * Usage:
  *   node scripts/coach-lab/test.mjs                 # claude, hard gate
- *   node scripts/coach-lab/test.mjs --both          # + gpt-4o-mini cross-model diff
+ *   node scripts/coach-lab/test.mjs --both          # + OpenAI (OPENAI_MODEL, gpt-6-luna) cross-model diff
  *   node scripts/coach-lab/test.mjs --judge         # + advisory stance scores
  *   node scripts/coach-lab/test.mjs --update-snapshots
  */

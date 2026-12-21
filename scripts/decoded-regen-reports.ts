@@ -18,6 +18,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
+import { getOpenAIModel, openAIChatParams, stripBoldMarkers } from "../src/lib/openai-model";
 import { readFileSync } from "node:fs";
 import { classifyArchetype } from "../src/lib/decoded/archetypes/classifier";
 import {
@@ -48,16 +49,15 @@ const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;
 async function callJSON(system: string, user: string): Promise<Record<string, unknown>> {
   if (!openai) throw new Error("OPENAI_API_KEY missing");
   const c = await openai.chat.completions.create({
-    model: "gpt-4o",
+    // Same settings as decoded-generate-report (side-by-side tested 2026-12-21).
+    ...openAIChatParams({ reasoningEffort: "none", temperature: 0.7, maxTokens: 3000 }),
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    temperature: 0.7,
-    max_tokens: 3000,
     response_format: { type: "json_object" },
   });
-  return JSON.parse(c.choices[0]?.message?.content ?? "{}");
+  return stripBoldMarkers(JSON.parse(c.choices[0]?.message?.content ?? "{}"));
 }
 
 async function main() {
@@ -152,7 +152,7 @@ async function main() {
         archetype_tagline: tagline,
         sections,
         report_version: 2,
-        generation_model: "gpt-4o",
+        generation_model: getOpenAIModel(),
         generated_at: new Date().toISOString(),
       })
       .eq("id", report.id);
@@ -167,7 +167,7 @@ async function main() {
   console.log(`Reports scanned: ${reports?.length ?? 0}`);
   console.log(`Archetype base changes: ${baseChanges}`);
   if (APPLY) console.log(`Reports regenerated: ${regenerated}`);
-  else console.log(`DRY-RUN — re-run with --apply to regenerate narratives (gpt-4o).`);
+  else console.log(`DRY-RUN — re-run with --apply to regenerate narratives (${getOpenAIModel()}).`);
 }
 
 main().catch((e) => {

@@ -120,18 +120,25 @@ Deno.serve(async (req: Request) => {
     }
 
     // ── 4. Check for LLM fallback usage (S6.13) ──
+    // Written when Claude was the coach's primary and gpt-4o its fallback. The
+    // roles have since swapped: channel coaches (`coach-<channel>` rows, written
+    // by channel-router) run OpenAI primary with Claude as the fallback, so a
+    // fallback now shows up as a coach-% row whose model is Claude. (The old
+    // `model = 'gpt-4o'` test had been matching nothing since that swap.) The
+    // web coach logs purpose "coach" — no dash — and is forced to Claude on
+    // purpose, so it is correctly outside this filter.
     const { count: fallbackCount } = await supabase
       .from("cost_tracking")
       .select("id", { count: "exact", head: true })
       .gte("created_at", windowStart)
-      .eq("model", "gpt-4o")
+      .like("model", "claude-%")
       .like("purpose", "coach-%");
 
     if ((fallbackCount ?? 0) > 0) {
       alerts.push({
         type: "llm_fallback",
         severity: "warning",
-        message: `${fallbackCount} coaching responses served via GPT-4o fallback (Claude may be down)`,
+        message: `${fallbackCount} channel coaching responses served via Claude fallback (OpenAI may be down or rejecting requests)`,
         details: { fallback_count: fallbackCount },
       });
     }

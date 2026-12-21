@@ -162,7 +162,7 @@ export default function MasteryPrivacy() {
               retention policies apply to data processed through their API.
             </li>
             <li>
-              <strong>OpenAI (GPT-4o-mini):</strong> Used for asynchronous
+              <strong>OpenAI (GPT models):</strong> Used for asynchronous
               processing including fact extraction, commitment tracking, and
               summarization. OpenAI&apos;s API data policies apply.
             </li>

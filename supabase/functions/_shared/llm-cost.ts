@@ -29,7 +29,11 @@ export const MODEL_RATES: Record<string, { in: number; out: number }> = {
   "claude-sonnet-4-6": { in: 3, out: 15 },
   "claude-haiku-4-5-20251001": { in: 1, out: 5 },
   "claude-haiku-4-5": { in: 1, out: 5 },
-  // OpenAI
+  // OpenAI. gpt-6-luna is the current chat model (_shared/openai-model.ts);
+  // cached input ($0.01) is 0.1x, which priceLlmCall's cache-read multiplier
+  // already encodes. The gpt-4o family is retired (2027-01-14) but stays here
+  // so historical cost_tracking rows still price correctly.
+  "gpt-6-luna": { in: 0.1, out: 0.5 },
   "gpt-4o-mini": { in: 0.15, out: 0.6 },
   "gpt-4o": { in: 2.5, out: 10 },
   "gpt-4o-2024-08-06": { in: 2.5, out: 10 },
@@ -56,7 +60,9 @@ export interface LlmUsage {
  * rather than a silently absent row.
  */
 export function priceLlmCall(model: string, usage: LlmUsage): number {
-  const rate = MODEL_RATES[model];
+  // A response can name a dated snapshot ("gpt-6-luna-2027-03-01") of a model
+  // whose alias is priced here; fall back to the alias rather than to $0.
+  const rate = MODEL_RATES[model] ?? MODEL_RATES[model.replace(/-\d{4}-\d{2}-\d{2}$/, "")];
   if (!rate) return 0;
   const perInputToken = rate.in / 1_000_000;
   return (

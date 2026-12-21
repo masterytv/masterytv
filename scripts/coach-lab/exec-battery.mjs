@@ -17,8 +17,8 @@
  *
  * Usage:
  *   node scripts/coach-lab/exec-battery.mjs                 # NEW prompt on Claude (target config)
- *   node scripts/coach-lab/exec-battery.mjs --compare       # + OLD prompt on gpt-4o-mini (prod repro)
- *   node scripts/coach-lab/exec-battery.mjs --model=openai  # NEW prompt on gpt-4o-mini
+ *   node scripts/coach-lab/exec-battery.mjs --compare       # + OLD prompt on the OpenAI model (OPENAI_MODEL)
+ *   node scripts/coach-lab/exec-battery.mjs --model=openai  # NEW prompt on the OpenAI model (OPENAI_MODEL)
  *   node scripts/coach-lab/exec-battery.mjs --scenario=outreach_hesitation
  */
 
@@ -230,7 +230,7 @@ const only = flag("scenario")?.split("=")[1];
 
 const runs = compare
   ? [
-      { label: "OLD × gpt-4o-mini (prod repro)", stack: STACKS.old, model: "openai" },
+      { label: "OLD × OpenAI (prod repro)", stack: STACKS.old, model: "openai" },
       { label: `NEW × ${modelKey} (target)`, stack: STACKS.new, model: modelKey },
     ]
   : [{ label: `NEW × ${modelKey} (target)`, stack: STACKS.new, model: modelKey }];

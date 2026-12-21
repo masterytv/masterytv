@@ -1,5 +1,5 @@
 /**
- * Decoded Report v2 — GPT-4o Prompt Templates
+ * Decoded Report v2 — LLM Prompt Templates (OpenAI, OPENAI_MODEL)
  *
  * 8 domain-organized section prompts (S1–S8) that produce
  * structured JSON with scannable subcomponents.

@@ -14,6 +14,11 @@ import {
     buildProtocolUserPrompt,
     buildSnippetUserPrompt,
 } from './prompts';
+import { openAIChatParams } from '@/lib/openai-model';
+
+// Plain-text generation. reasoning_effort "none" keeps each call's tuned
+// temperature (gpt-6-luna rejects temperature at any higher effort) and leaves
+// the whole max_completion_tokens cap for visible text, as max_tokens was on gpt-4o.
 
 function getClient(): OpenAI {
     const apiKey = process.env.OPENAI_API_KEY;
@@ -29,13 +34,11 @@ export async function generatePreview(inputs: {
 }): Promise<string> {
     const client = getClient();
     const response = await client.chat.completions.create({
-        model: 'gpt-4o',
+        ...openAIChatParams({ reasoningEffort: 'none', maxTokens: 150, temperature: 0.85 }),
         messages: [
             { role: 'system', content: PREVIEW_SYSTEM_PROMPT },
             { role: 'user', content: buildPreviewUserPrompt(inputs) },
         ],
-        max_tokens: 150,
-        temperature: 0.85,
     });
 
     const text = response.choices[0]?.message?.content?.trim();
@@ -54,13 +57,11 @@ export async function generateLetter(inputs: {
 }): Promise<string> {
     const client = getClient();
     const response = await client.chat.completions.create({
-        model: 'gpt-4o',
+        ...openAIChatParams({ reasoningEffort: 'none', maxTokens: 1200, temperature: 0.82 }),
         messages: [
             { role: 'system', content: LETTER_SYSTEM_PROMPT },
             { role: 'user', content: buildLetterUserPrompt(inputs) },
         ],
-        max_tokens: 1200,
-        temperature: 0.82,
     });
 
     const text = response.choices[0]?.message?.content?.trim();
@@ -79,13 +80,11 @@ export async function generateProtocol(inputs: {
 }): Promise<string> {
     const client = getClient();
     const response = await client.chat.completions.create({
-        model: 'gpt-4o',
+        ...openAIChatParams({ reasoningEffort: 'none', maxTokens: 2500, temperature: 0.75 }),
         messages: [
             { role: 'system', content: PROTOCOL_SYSTEM_PROMPT },
             { role: 'user', content: buildProtocolUserPrompt(inputs) },
         ],
-        max_tokens: 2500,
-        temperature: 0.75,
     });
 
     const text = response.choices[0]?.message?.content?.trim();
@@ -97,13 +96,11 @@ export async function generateProtocol(inputs: {
 export async function extractSnippet(letterText: string): Promise<string> {
     const client = getClient();
     const response = await client.chat.completions.create({
-        model: 'gpt-4o-mini',
+        ...openAIChatParams({ reasoningEffort: 'none', maxTokens: 60, temperature: 0.5 }),
         messages: [
             { role: 'system', content: SNIPPET_SYSTEM_PROMPT },
             { role: 'user', content: buildSnippetUserPrompt(letterText) },
         ],
-        max_tokens: 60,
-        temperature: 0.5,
     });
 
     const text = response.choices[0]?.message?.content?.trim();
