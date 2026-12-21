@@ -6,7 +6,8 @@
  * Auth: JWT required
  * 
  * Calls Firecrawl + LinkdAPI to gather background research on the user,
- * then synthesizes via GPT-4o-mini into structured research results.
+ * then synthesizes via the shared OpenAI model (OPENAI_MODEL) into structured
+ * research results.
  * 
  * Architecture: SPRINT.md S3.3
  */
@@ -15,6 +16,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createSupabaseClient, createSupabaseClientWithAuth } from "../_shared/supabase.ts";
 import { corsHeaders, handleCors } from "../_shared/cors.ts";
 import { logError, errorResponse, jsonResponse } from "../_shared/errors.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, openAIUsage } from "../_shared/openai-model.ts";
 
 const FUNCTION_NAME = "onboarding-research";
 
@@ -107,7 +110,7 @@ async function getLinkedInProfile(linkedinUrl: string): Promise<Record<string, u
   }
 }
 
-// ─── GPT-4o-mini SYNTHESIS ─────────────────────────────────────────────
+// ─── OPENAI SYNTHESIS ─────────────────────────────────────────────
 
 async function synthesizeResearch(
   websiteData: Record<string, unknown> | null,
@@ -155,23 +158,23 @@ Rules:
 - Be concise. This data feeds into a coaching letter.
 - Return ONLY valid JSON.`;
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+  const response = await fetch(OPENAI_CHAT_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${openaiKey}`,
     },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      // "none" keeps temperature 0.2 (rejected at any higher effort).
+      ...openAIChatParams({ reasoningEffort: "none", temperature: 0.2 }),
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.2,
       response_format: { type: "json_object" },
     }),
   });
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`GPT-4o-mini error: ${response.status} — ${errorText}`);
+    throw new Error(`OpenAI (${OPENAI_MODEL}) error: ${response.status} — ${errorText}`);
   }
 
   const data = await response.json();
@@ -181,11 +184,11 @@ Rules:
   const supabase = createSupabaseClient();
   const tokensIn = data.usage?.prompt_tokens ?? 0;
   const tokensOut = data.usage?.completion_tokens ?? 0;
-  const cost = (tokensIn / 1_000_000) * 0.15 + (tokensOut / 1_000_000) * 0.6;
+  const cost = priceLlmCall(OPENAI_MODEL, openAIUsage(data.usage));
 
   await supabase.from("cost_tracking").insert({
     purpose: FUNCTION_NAME,
-    model: "gpt-4o-mini",
+    model: OPENAI_MODEL,
     tokens_in: tokensIn,
     tokens_out: tokensOut,
     cost_usd: cost,
@@ -233,7 +236,7 @@ Deno.serve(async (req: Request) => {
       linkedin_url ? getLinkedInProfile(linkedin_url) : Promise.resolve(null),
     ]);
 
-    // Synthesize with GPT-4o-mini
+    // Synthesize with the OpenAI model
     const results = await synthesizeResearch(
       websiteData,
       linkedinData,

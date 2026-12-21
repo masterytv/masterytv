@@ -118,7 +118,7 @@ Mastery Coach is a proactive, multi-channel AI coaching service built on a **sin
 | **UI Components** | shadcn/ui | latest | Accessible primitives, matches our design system |
 | **State Machine** | XState | 5+ | Onboarding flow state management |
 | **Primary LLM** | Claude 3.5 Sonnet (Anthropic) | claude-3-5-sonnet-20241022 | Best instruction-following for coaching persona |
-| **Async LLM** | GPT-4o-mini (OpenAI) | gpt-4o-mini-2024-07-18 | Cheap for extraction, summarization, profile updates |
+| **Async LLM** | gpt-6-luna (OpenAI) — `OPENAI_MODEL`, was gpt-4o-mini until 2026-12 | gpt-6-luna | Cheap for extraction, summarization, profile updates |
 | **Embeddings** | text-embedding-3-small (OpenAI) | 1536d | Battle-tested, good quality/cost, pgvector compatible |
 | **Email** | Resend | latest | mail.masterytv.com, free 3K/mo, clean API |
 | **Messaging** | Telegram Bot API | latest | Free, webhook-based, rich formatting |
@@ -1419,7 +1419,7 @@ All user-facing tables have RLS enabled. Policies enforce:
 | Service | Purpose | Auth Method | MVP Cost |
 |:---|:---|:---|:---|
 | **Anthropic (Claude)** | Primary coaching LLM | API key | ~$8-12/user/mo at full usage |
-| **OpenAI (GPT-4o-mini)** | Async extraction, summarization, embeddings | API key | ~$1-2/user/mo |
+| **OpenAI (gpt-6-luna)** | Async extraction, summarization, reports, embeddings | API key | ~$1-2/user/mo |
 | **Supabase** | DB, Auth, Edge Functions, vectors, Realtime, cron | Project key | Free tier → $25/mo Pro |
 | **Vercel** | Next.js dashboard hosting | Account | Free tier → $20/mo Pro |
 | **Resend** | Email delivery (mail.masterytv.com) | API key | Free (3K/mo) → $20/mo |

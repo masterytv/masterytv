@@ -1,6 +1,7 @@
 /**
  * LLM client for Edge Functions.
- * Primary: GPT-4o-mini ($0.15/$0.60 per MTok — 20x cheaper than Sonnet).
+ * Primary: OpenAI — OPENAI_MODEL from _shared/openai-model.ts (gpt-6-luna,
+ *   $0.10/$0.50 per MTok), run at reasoning_effort "none".
  * Fallback: Claude Sonnet (reliability / complex tool calls).
  *
  * Public API is unchanged so all callers (coach, channel-router, crons, etc.)
@@ -10,17 +11,17 @@
  *   extractText()
  *   calculateCost()
  *
- * Internally, GPT-4o-mini is called first. On any error (network, quota, 5xx),
+ * Internally, the OpenAI model is called first. On any error (network, quota, 5xx),
  * Claude Sonnet is used as the fallback. Tool definitions are translated
  * between Anthropic and OpenAI formats transparently.
  */
 
 import { logLlmCost, priceLlmCall } from "./llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, type ReasoningEffort } from "./openai-model.ts";
 import type { createSupabaseClient } from "./supabase.ts";
 
 // ─── MODELS ──────────────────────────────────────────────────────────────
 
-const GPT4O_MODEL = "gpt-4o-mini";
 const CLAUDE_MODEL = "claude-sonnet-4-6";
 
 /**
@@ -46,13 +47,22 @@ async function maybeLogCost(cost: CostContext | undefined, res: AnthropicRespons
   await logLlmCost(cost.supabase, {
     userId: cost.userId ?? null,
     purpose: cost.purpose,
-    model: res.model || (res._fallback ? CLAUDE_MODEL : GPT4O_MODEL),
+    model: res.model || (res._fallback ? CLAUDE_MODEL : OPENAI_MODEL),
     usage: res.usage,
     metadata: cost.metadata,
   });
 }
 
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
+const OPENAI_API_URL = OPENAI_CHAT_URL;
+
+/**
+ * Reasoning effort for the coach's OpenAI primary. Must be "none": the coach
+ * sends function tools (search_facts etc.), and gpt-6-luna on Chat Completions
+ * only accepts function tools with reasoning_effort "none". It is also what
+ * keeps streaming time-to-first-token close to gpt-4o-mini's — any higher
+ * effort reasons silently before the first visible token.
+ */
+const COACH_REASONING_EFFORT: ReasoningEffort = "none";
 const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
 
 const DEFAULT_MAX_TOKENS = 1024;
@@ -151,9 +161,9 @@ function openAIBatchToAnthropic(data: Record<string, unknown>): AnthropicRespons
     finishReason ?? "end_turn";
 
   return {
-    id: data.id as string || "gpt4o-" + crypto.randomUUID(),
+    id: data.id as string || "openai-" + crypto.randomUUID(),
     content,
-    model: GPT4O_MODEL,
+    model: OPENAI_MODEL,
     stop_reason: stopReason,
     usage: {
       input_tokens: usage?.prompt_tokens ?? 0,
@@ -162,17 +172,17 @@ function openAIBatchToAnthropic(data: Record<string, unknown>): AnthropicRespons
   };
 }
 
-// ─── BATCH: GPT-4o PRIMARY ────────────────────────────────────────────────
+// ─── BATCH: OPENAI PRIMARY ────────────────────────────────────────────────
 
 /**
  * Sends a prompt and returns a full response (batch mode).
- * GPT-4o first; falls back to Claude on any failure.
+ * OpenAI (OPENAI_MODEL) first; falls back to Claude on any failure.
  */
 export async function callClaude(opts: {
   system: string;
   /**
    * A byte-exact leading slice of `system` that is stable across calls, sent as
-   * an Anthropic prompt-cache block. Ignored on the GPT-4o path (OpenAI caches
+   * an Anthropic prompt-cache block. Ignored on the OpenAI path (OpenAI caches
    * automatically) and ignored entirely if it is not actually a prefix.
    */
   systemPrefix?: string;
@@ -180,13 +190,13 @@ export async function callClaude(opts: {
   tools?: AnthropicTool[];
   maxTokens?: number;
   /**
-   * Skip the GPT-4o primary and go straight to Claude, mirroring
+   * Skip the OpenAI primary and go straight to Claude, mirroring
    * `callClaudeStreaming`'s option of the same name. Added for the integration
    * coach's regeneration call (I3.4): a regenerated draft has to come from the
    * same model that produced the first one, or the rewrite arrives in a
    * different voice than the conversation — and this pack's whole register is
    * the thing being protected. Defaults to false, so every existing caller
-   * keeps the GPT-4o-primary behaviour byte for byte.
+   * keeps the OpenAI-primary behaviour.
    */
   forceClaude?: boolean;
   /** See `CostContext`. When passed, this call is written to `cost_tracking`. */
@@ -208,8 +218,10 @@ export async function callClaude(opts: {
   }
 
   const body: Record<string, unknown> = {
-    model: GPT4O_MODEL,
-    max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...openAIChatParams({
+      reasoningEffort: COACH_REASONING_EFFORT,
+      maxTokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    }),
     messages: toOpenAIMessages(opts.system, opts.messages),
   };
   if (opts.tools?.length) body.tools = toOpenAITools(opts.tools);
@@ -224,7 +236,7 @@ export async function callClaude(opts: {
 
     if (!response.ok) {
       const err = await response.text();
-      console.warn(`[llm] GPT-4o batch error (${response.status}), falling back to Claude: ${err.slice(0, 200)}`);
+      console.warn(`[llm] OpenAI (${OPENAI_MODEL}) batch error (${response.status}), falling back to Claude: ${err.slice(0, 200)}`);
       const r = await callClaudeDirectly(opts);
       await maybeLogCost(opts.cost, r);
       return r;
@@ -236,7 +248,7 @@ export async function callClaude(opts: {
   } catch (error) {
     const err = error as Error;
     if (err.name === "TimeoutError" || err.name === "AbortError" || err.message.includes("fetch failed")) {
-      console.warn(`[llm] GPT-4o unreachable (${err.name}), falling back to Claude`);
+      console.warn(`[llm] OpenAI (${OPENAI_MODEL}) unreachable (${err.name}), falling back to Claude`);
       const r = await callClaudeDirectly(opts);
       await maybeLogCost(opts.cost, r);
       return r;
@@ -245,12 +257,12 @@ export async function callClaude(opts: {
   }
 }
 
-// ─── STREAMING: GPT-4o PRIMARY ────────────────────────────────────────────
+// ─── STREAMING: OPENAI PRIMARY ────────────────────────────────────────────
 
 /**
- * Streams a response via GPT-4o and returns a Response with Anthropic-format SSE.
+ * Streams a response via OpenAI (OPENAI_MODEL) and returns a Response with Anthropic-format SSE.
  * The SSE format matches Anthropic's exactly so coach/index.ts requires no changes.
- * Falls back to Claude streaming on GPT-4o failure.
+ * Falls back to Claude streaming on OpenAI failure.
  */
 export async function callClaudeStreaming(opts: {
   system: string;
@@ -259,7 +271,7 @@ export async function callClaudeStreaming(opts: {
   messages: AnthropicMessage[];
   tools?: AnthropicTool[];
   maxTokens?: number;
-  // E14: when true, go straight to Claude (claude-sonnet-4-6) and skip the GPT-4o
+  // E14: when true, go straight to Claude (claude-sonnet-4-6) and skip the OpenAI
   // primary. The Relatti relationship coach uses this — lab-tested, gpt-4o-mini
   // produced templated replies and missed safety cues a small model shouldn't.
   forceClaude?: boolean;
@@ -277,8 +289,10 @@ export async function callClaudeStreaming(opts: {
   }
 
   const body: Record<string, unknown> = {
-    model: GPT4O_MODEL,
-    max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...openAIChatParams({
+      reasoningEffort: COACH_REASONING_EFFORT,
+      maxTokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
+    }),
     messages: toOpenAIMessages(opts.system, opts.messages),
     stream: true,
     stream_options: { include_usage: true },
@@ -298,7 +312,7 @@ export async function callClaudeStreaming(opts: {
 
     if (!response.ok) {
       const err = await response.text();
-      console.warn(`[llm] GPT-4o streaming error (${response.status}), falling back to Claude: ${err.slice(0, 200)}`);
+      console.warn(`[llm] OpenAI (${OPENAI_MODEL}) streaming error (${response.status}), falling back to Claude: ${err.slice(0, 200)}`);
       return await callClaudeStreamingDirectly(opts);
     }
 
@@ -306,7 +320,7 @@ export async function callClaudeStreaming(opts: {
   } catch (error) {
     const err = error as Error;
     if (err.name === "TimeoutError" || err.name === "AbortError" || err.message.includes("fetch failed")) {
-      console.warn(`[llm] GPT-4o streaming unreachable (${err.name}), falling back to Claude`);
+      console.warn(`[llm] OpenAI (${OPENAI_MODEL}) streaming unreachable (${err.name}), falling back to Claude`);
       return await callClaudeStreamingDirectly(opts);
     }
     throw error;
@@ -336,11 +350,11 @@ function transformOpenAIStreamToAnthropicSSE(openAIResponse: Response): Response
       await writer.write(sse("message_start", {
         type: "message_start",
         message: {
-          id: "gpt4o-" + crypto.randomUUID(),
+          id: "openai-" + crypto.randomUUID(),
           type: "message",
           role: "assistant",
           content: [],
-          model: GPT4O_MODEL,
+          model: OPENAI_MODEL,
           usage: { input_tokens: 0, output_tokens: 0 },
         },
       }));
@@ -704,7 +718,7 @@ export function extractText(response: AnthropicResponse): string {
 
 /**
  * Calculates approximate cost for a call.
- * GPT-4o-mini: $0.15/MTok input, $0.60/MTok output
+ * OpenAI primary: OPENAI_MODEL's rate in llm-cost.ts (gpt-6-luna $0.10/$0.50)
  * Claude Sonnet (fallback): $3/MTok input, $15/MTok output
  */
 export function calculateCost(
@@ -716,5 +730,5 @@ export function calculateCost(
   // how ALL Relatti traffic got billed at gpt-4o-mini rates for months — ~20x
   // under — while a stale `model.startsWith("gpt-")` test decided which branch
   // ran. One table, one place to be wrong.
-  return priceLlmCall(isFallback ? CLAUDE_MODEL : GPT4O_MODEL, usage);
+  return priceLlmCall(isFallback ? CLAUDE_MODEL : OPENAI_MODEL, usage);
 }

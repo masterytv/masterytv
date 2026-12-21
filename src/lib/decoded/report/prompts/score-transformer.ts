@@ -2,7 +2,7 @@
  * Decoded Report — Score Transformer
  *
  * Transforms raw InstrumentScore[] + ArchetypeResult into
- * section-specific score data packages for GPT-4o prompts.
+ * section-specific score data packages for the report LLM prompts.
  *
  * This is the bridge between the scoring engine and the prompt templates.
  */

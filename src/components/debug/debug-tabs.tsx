@@ -454,7 +454,7 @@ export function PipelineTab({ data }: { data: DebugSummary }) {
 
       <Section icon="🧠" title="Model & Cost">
         <KV label="Model" value={pipeline.model_used as string} />
-        <KV label="Fallback" value={(pipeline.is_fallback as boolean) ? "Yes (GPT-4o)" : "No"} />
+        <KV label="Fallback" value={(pipeline.is_fallback as boolean) ? "Yes (Claude)" : "No"} />
         <KV label="Tokens In" value={(pipeline.tokens_in as number)?.toLocaleString()} />
         <KV label="Tokens Out" value={(pipeline.tokens_out as number)?.toLocaleString()} />
         <KV label="Cost" value={`$${(pipeline.cost_usd as number)?.toFixed(5)}`} />

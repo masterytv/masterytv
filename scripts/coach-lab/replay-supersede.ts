@@ -24,6 +24,7 @@ import {
   type ActiveCommitmentRef,
 } from "../../supabase/functions/_shared/post-processor.ts";
 import { resolvePack } from "../../supabase/functions/_shared/packs/index.ts";
+import { openAIChatParams } from "../../supabase/functions/_shared/openai-model.ts";
 
 const CONVERSATION_ID = Deno.args[0] ?? "c5c9b3a1-6d34-4ab7-8db5-2812129bade2";
 
@@ -105,9 +106,9 @@ for (const [n, ex] of exchanges.entries()) {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${OPENAI_KEY}` },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      // Same call as the deployed post-processor.
+      ...openAIChatParams({ reasoningEffort: "none", temperature: 0.1 }),
       messages: [{ role: "user", content: prompt }],
-      temperature: 0.1,
       response_format: { type: "json_object" },
     }),
   });

@@ -23,6 +23,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import { OPENAI_MODEL, openAIChatParams } from "./openai-model.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(__dirname, "../..");
@@ -39,12 +40,14 @@ function loadKey(name) {
   return null;
 }
 
-// The deployed coach runs GPT-4o-mini PRIMARY (callClaudeStreaming → OpenAI),
-// Claude only as fallback. So "openai" here mirrors PRODUCTION; "claude" is the
-// upgrade we're evaluating. Toggle with --model=openai | claude.
+// The deployed coach's OpenAI primary is OPENAI_MODEL (gpt-6-luna, reasoning
+// "none"; callClaudeStreaming → OpenAI), Claude as fallback — though every web
+// coach pack now forces Claude. "openai" here mirrors that OpenAI path.
+// Toggle with --model=openai | gpt4o | terra | claude.
 const CLAUDE_MODEL = "claude-sonnet-4-6";
-// --model=openai uses gpt-4o-mini (current production). --model=gpt4o uses full gpt-4o.
-const OPENAI_MODELS = { openai: "gpt-4o-mini", gpt4o: "gpt-4o" };
+// --model=openai uses OPENAI_MODEL (production). --model=gpt4o uses the retired
+// gpt-4o (until its 2027-01-14 shutdown). --model=terra uses gpt-6.1-terra.
+const OPENAI_MODELS = { openai: OPENAI_MODEL, gpt4o: "gpt-4o", terra: "gpt-6.1-terra" };
 const MAX_TOKENS = 700;
 const SEP = "\n\n---\n\n";
 const est = (s) => Math.ceil(s.length / 4);
@@ -265,7 +268,7 @@ async function callClaude(system, userMessage, history = []) {
   return data.content?.map((c) => c.text).join("") ?? "(no text)";
 }
 
-// OpenAI chat completions (system as a message). model: gpt-4o-mini | gpt-4o.
+// OpenAI chat completions (system as a message), same params as production.
 async function callOpenAI(model, system, userMessage, history = []) {
   const apiKey = loadKey("OPENAI_API_KEY");
   if (!apiKey) throw new Error("No OPENAI_API_KEY in .env.local");
@@ -273,8 +276,7 @@ async function callOpenAI(model, system, userMessage, history = []) {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     body: JSON.stringify({
-      model,
-      max_tokens: MAX_TOKENS,
+      ...openAIChatParams({ model, maxTokens: MAX_TOKENS }),
       messages: [{ role: "system", content: system }, ...history, { role: "user", content: userMessage }],
     }),
   });
