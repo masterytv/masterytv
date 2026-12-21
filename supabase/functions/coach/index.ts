@@ -639,7 +639,7 @@ Deno.serve(async (req: Request) => {
                     outputTokens += event.usage?.output_tokens ?? 0;
                     break;
 
-                  // GPT-4o primary: final usage correction (input tokens arrive last)
+                  // OpenAI primary: final usage correction (input tokens arrive last)
                   case "_usage":
                     if (event.input_tokens) inputTokens = event.input_tokens as number;
                     if (event.output_tokens) outputTokens = event.output_tokens as number;

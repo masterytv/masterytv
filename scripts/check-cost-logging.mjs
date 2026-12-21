@@ -32,6 +32,8 @@ const ROLLUP_ALLOWLIST = {
     "the client itself — it logs on behalf of callers via CostContext",
   "_shared/channel-router.ts":
     "writes its own cost_tracking rows for both the gpt and claude branches",
+  "_shared/openai-model.ts":
+    "defines the model name and request params only; makes no call — every importer that fetches logs its own row",
 };
 
 /**
@@ -42,8 +44,12 @@ const ROLLUP_ALLOWLIST = {
  * and `const call = judgeFn ?? callClaudeJson`, neither of which ever puts a
  * paren directly after the name. Requiring the call shape made this checker
  * blind to exactly the indirection a costly module is most likely to use.
+ *
+ * OPENAI_CHAT_URL / openAIChatParams come from _shared/openai-model.ts: OpenAI
+ * callers stopped spelling out api.openai.com when the model name moved there,
+ * and without these names the gate would no longer see them at all.
  */
-const CALLS_LLM = /\b(callClaude|callClaudeJson|callClaudeStreaming)\b|api\.anthropic\.com|api\.openai\.com/;
+const CALLS_LLM = /\b(callClaude|callClaudeJson|callClaudeStreaming|OPENAI_CHAT_URL|openAIChatParams)\b|api\.anthropic\.com|api\.openai\.com/;
 /** Something in here means the file accounts for it. */
 const ACCOUNTS = /cost_tracking|logLlmCost\s*\(|\bcost:\s*\{|\bcost,\s*$|logEmbeddingCost/m;
 

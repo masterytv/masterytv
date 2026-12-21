@@ -1,5 +1,5 @@
 /**
- * Decoded Report — GPT-4o Prompt Templates
+ * Decoded Report — LLM Prompt Templates (OpenAI, OPENAI_MODEL)
  *
  * 12 section prompt templates (RS01–RS12) that transform scored
  * assessment data into personalized personality narratives.

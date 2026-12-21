@@ -20,7 +20,8 @@
  *      IN CODE (the LLM never does math or infers cross-data claims)
  *   6. Claude Sonnet primary (the money register is tuned against Claude, same
  *      as the money coach's forceClaude) → structural validation → one repair
- *      retry → GPT-4o fallback (the 2026-07-16 OpenAI-outage lesson, reversed)
+ *      retry → OpenAI fallback (OPENAI_MODEL; the 2026-07-16 OpenAI-outage
+ *      lesson, reversed)
  *   7. Save sections.money_narrative + generation_model + cost_tracking
  *
  * WHY a separate function (not a branch in decoded-generate-report): the money
@@ -50,25 +51,25 @@ import { createSupabaseClient, createSupabaseClientWithAuth } from "../_shared/s
 import { handleCors, getCorsHeaders } from "../_shared/cors.ts";
 import { errorResponse, jsonResponse, logError, withRetry, isRetryableError } from "../_shared/errors.ts";
 import { callClaudeJson } from "../_shared/anthropic.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, stripBoldMarkers } from "../_shared/openai-model.ts";
 import type { StoredMoneyMap } from "../_shared/money-map-profile.ts";
 
 const NARRATIVE_VERSION = 1;
 const MAX_TOKENS = 8000;
 const CLAUDE_TIMEOUT_MS = 150_000;
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const OPENAI_MODEL = "gpt-4o";
+const OPENAI_API_URL = OPENAI_CHAT_URL;
 
 /**
- * Cost per call. Claude Sonnet: $3/$15 per MTok. GPT-4o: $2.50/$10 per MTok.
- * Local (not the shared calculateCost) because that helper prices the coach's
- * gpt-4o-mini primary.
+ * Cost per call. Claude Sonnet: $3/$15 per MTok. OpenAI fallback: OPENAI_MODEL's
+ * rate in llm-cost.ts (gpt-6-luna $0.10/$0.50 per MTok).
  */
 function narrativeCost(
   usage: { input_tokens: number; output_tokens: number },
   isOpenAI: boolean,
 ): number {
   if (isOpenAI) {
-    return (usage.input_tokens / 1_000_000) * 2.5 + (usage.output_tokens / 1_000_000) * 10;
+    return priceLlmCall(OPENAI_MODEL, usage);
   }
   return (usage.input_tokens / 1_000_000) * 3 + (usage.output_tokens / 1_000_000) * 15;
 }
@@ -425,14 +426,14 @@ async function callOpenAINarrative(system: string, user: string): Promise<LlmJso
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
-      model: OPENAI_MODEL,
+      // "none" keeps temperature 0.8 (rejected at any higher effort) and the
+      // whole 8000-token cap for the narrative, as gpt-4o had it.
+      ...openAIChatParams({ reasoningEffort: "none", temperature: 0.8, maxTokens: MAX_TOKENS }),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
-      max_tokens: MAX_TOKENS,
       response_format: { type: "json_object" },
-      temperature: 0.8,
     }),
     signal: AbortSignal.timeout(120_000),
   });
@@ -444,7 +445,7 @@ async function callOpenAINarrative(system: string, user: string): Promise<LlmJso
   const content = data.choices?.[0]?.message?.content;
   if (!content) throw new Error("Empty response from OpenAI");
   return {
-    json: JSON.parse(content),
+    json: stripBoldMarkers(JSON.parse(content)),
     usage: {
       input_tokens: data.usage?.prompt_tokens ?? 0,
       output_tokens: data.usage?.completion_tokens ?? 0,

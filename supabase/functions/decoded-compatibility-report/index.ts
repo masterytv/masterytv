@@ -26,18 +26,31 @@ import { createSupabaseClient, createSupabaseClientWithAuth } from "../_shared/s
 import { handleCors, getCorsHeaders } from "../_shared/cors.ts";
 import { errorResponse, jsonResponse, logError, withRetry, isRetryableError } from "../_shared/errors.ts";
 import { callClaudeJson } from "../_shared/anthropic.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import {
+  OPENAI_CHAT_URL,
+  OPENAI_MODEL,
+  openAIChatParams,
+  stripBoldMarkers,
+  type ReasoningEffort,
+} from "../_shared/openai-model.ts";
 
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-4o";
+const OPENAI_API_URL = OPENAI_CHAT_URL;
+const MODEL = OPENAI_MODEL;
+// Same call shape as decoded-generate-report's sections, which were
+// side-by-side tested 2026-12-21: "none" keeps temperature (0.4 relationship /
+// 0.7 otherwise) and gpt-4o-like output. No output cap is set here (as before),
+// so the model's own maximum applies.
+const REASONING_EFFORT: ReasoningEffort = "none";
 // The couples report is long-form (several thousand tokens); the Claude
 // fallback needs an explicit output budget (OpenAI defaults to the model max).
 const CLAUDE_MAX_TOKENS = 8192;
 
 /**
  * Cost per call, following the shared calculateCost(usage, isFallback)
- * convention (isFallback=true = Claude Sonnet rates). Local because the
- * shared helper prices the coach's gpt-4o-mini primary; reports run gpt-4o.
- * gpt-4o: $2.50/$10 per MTok. Claude Sonnet: $3/$15 per MTok.
+ * convention (isFallback=true = Claude Sonnet rates). The OpenAI side prices
+ * from llm-cost.ts at OPENAI_MODEL's rate (gpt-6-luna $0.10/$0.50 per MTok).
+ * Claude Sonnet: $3/$15 per MTok.
  */
 function calculateReportCost(
   usage: { input_tokens: number; output_tokens: number },
@@ -46,7 +59,7 @@ function calculateReportCost(
   if (isFallback) {
     return (usage.input_tokens / 1_000_000) * 3 + (usage.output_tokens / 1_000_000) * 15;
   }
-  return (usage.input_tokens / 1_000_000) * 2.5 + (usage.output_tokens / 1_000_000) * 10;
+  return priceLlmCall(OPENAI_MODEL, usage);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -516,8 +529,7 @@ async function callOpenAI(
           "Authorization": `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: MODEL,
-          temperature,
+          ...openAIChatParams({ reasoningEffort: REASONING_EFFORT, temperature }),
           response_format: { type: "json_object" },
           messages: [
             { role: "system", content: systemPrompt },
@@ -546,7 +558,7 @@ async function callOpenAI(
   if (!content) throw new Error("Empty response from OpenAI");
 
   return {
-    json: JSON.parse(content),
+    json: stripBoldMarkers(JSON.parse(content)),
     usage: {
       input_tokens: data.usage?.prompt_tokens ?? 0,
       output_tokens: data.usage?.completion_tokens ?? 0,

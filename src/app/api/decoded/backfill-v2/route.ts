@@ -14,8 +14,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { V2_REPORT_PROMPTS, getV2SectionIds, buildV2SectionPromptWithVoice } from '@/lib/decoded/report/prompts/templates-v2';
 import OpenAI from 'openai';
+import { openAIChatParams, stripBoldMarkers } from '@/lib/openai-model';
 
-// Allow up to 5 minutes for 8 sequential GPT-4o calls
+// Allow up to 5 minutes for 8 sequential OpenAI calls
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
@@ -110,13 +111,12 @@ export async function POST(req: NextRequest) {
       console.log(`[backfill-v2] Generating ${sectionId} (${template.title})...`);
 
       const completion = await openai.chat.completions.create({
-        model: 'gpt-4o',
+        // Same settings as decoded-generate-report (side-by-side tested 2026-12-21).
+        ...openAIChatParams({ reasoningEffort: 'none', temperature: 0.7, maxTokens: 3000 }),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: userPrompt },
         ],
-        temperature: 0.7,
-        max_tokens: 3000,
         response_format: { type: 'json_object' },
       });
 
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
       // Validate that it's valid JSON
       let parsed: Record<string, unknown>;
       try {
-        parsed = JSON.parse(raw);
+        parsed = stripBoldMarkers(JSON.parse(raw));
       } catch (parseErr) {
         throw new Error(`GPT returned invalid JSON: ${raw.substring(0, 200)}`);
       }

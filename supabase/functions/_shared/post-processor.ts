@@ -2,12 +2,15 @@
  * Post-Processor — Extracts facts, commitments, and challenges from conversations.
  *
  * Extracted from coach/index.ts for cross-channel use (S4.5).
- * Uses GPT-4o-mini for cost efficiency. Runs async, never blocks response delivery.
+ * Uses the shared OpenAI model (OPENAI_MODEL, reasoning_effort "none") for cost
+ * efficiency. Runs async, never blocks response delivery.
  *
  * Architecture: SPRINT.md S2.5
  */
 
 import { createSupabaseClient } from "./supabase.ts";
+import { priceLlmCall } from "./llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, openAIUsage } from "./openai-model.ts";
 import { generateEmbeddings, logEmbeddingCost } from "./embeddings.ts";
 import { logError } from "./errors.ts";
 import { updateCoachProfile } from "./profile-updater.ts";
@@ -224,7 +227,7 @@ Return ONLY valid JSON, no other text.`;
 
 /**
  * Extracts facts and commitments from the conversation exchange.
- * Uses GPT-4o-mini for cost efficiency (async, not blocking response).
+ * Uses OPENAI_MODEL for cost efficiency (async, not blocking response).
  */
 export async function postProcess(
   supabase: ReturnType<typeof createSupabaseClient>,
@@ -325,7 +328,7 @@ export async function postProcess(
     });
 
     const response = await fetch(
-      "https://api.openai.com/v1/chat/completions",
+      OPENAI_CHAT_URL,
       {
         method: "POST",
         headers: {
@@ -333,9 +336,10 @@ export async function postProcess(
           Authorization: `Bearer ${openaiKey}`,
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          // "none": a structured extraction, not a reasoning task — and the
+          // only effort at which gpt-6-luna still accepts temperature 0.1.
+          ...openAIChatParams({ reasoningEffort: "none", temperature: 0.1 }),
           messages: [{ role: "user", content: fullPrompt }],
-          temperature: 0.1,
           response_format: { type: "json_object" },
         }),
       }
@@ -569,14 +573,12 @@ export async function postProcess(
     // Log post-processor cost
     const ppTokensIn = data.usage?.prompt_tokens ?? 0;
     const ppTokensOut = data.usage?.completion_tokens ?? 0;
-    const ppCost =
-      (ppTokensIn / 1_000_000) * 0.15 +
-      (ppTokensOut / 1_000_000) * 0.6;
+    const ppCost = priceLlmCall(OPENAI_MODEL, openAIUsage(data.usage));
 
     await supabase.from("cost_tracking").insert({
       user_id: userId,
       purpose: "post-processor",
-      model: "gpt-4o-mini",
+      model: OPENAI_MODEL,
       tokens_in: ppTokensIn,
       tokens_out: ppTokensOut,
       cost_usd: ppCost,

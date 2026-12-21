@@ -11,7 +11,7 @@
  * Flow:
  * 1. Find conversations with 6+ messages where last message is >2h old
  *    and no summary exists yet
- * 2. For each: load messages, generate a summary via GPT-4o-mini
+ * 2. For each: load messages, generate a summary via the OpenAI model (OPENAI_MODEL)
  * 3. Store in `conversation_summaries` with key_topics, framework_used
  * 4. Log cost to `cost_tracking`
  */
@@ -19,15 +19,13 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireCronSecret } from "../_shared/cron-auth.ts";
 import { createSupabaseClient } from "../_shared/supabase.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, openAIUsage } from "../_shared/openai-model.ts";
 
 const FUNCTION_NAME = "cron-conversation-summarizer";
 const MIN_MESSAGES = 6;
 const INACTIVITY_HOURS = 2;
 const MAX_CONVERSATIONS_PER_RUN = 20;
-
-// GPT-4o-mini pricing (per 1M tokens)
-const GPT4O_MINI_INPUT_PER_M = 0.15;
-const GPT4O_MINI_OUTPUT_PER_M = 0.6;
 
 interface ConversationToSummarize {
   conversation_id: string;
@@ -216,7 +214,7 @@ Deno.serve(async (req: Request) => {
           )
           .join("\n\n");
 
-        // Generate summary via GPT-4o-mini
+        // Generate summary via the OpenAI model
         const result = await generateSummary(transcript, frameworkUsed);
 
         if (!result) {
@@ -251,7 +249,7 @@ Deno.serve(async (req: Request) => {
         await supabase.from("cost_tracking").insert({
           user_id: conv.user_id,
           purpose: FUNCTION_NAME,
-          model: "gpt-4o-mini",
+          model: OPENAI_MODEL,
           tokens_in: result.tokensIn,
           tokens_out: result.tokensOut,
           cost_usd: result.costUsd,
@@ -331,7 +329,7 @@ Rules:
 
   try {
     const response = await fetch(
-      "https://api.openai.com/v1/chat/completions",
+      OPENAI_CHAT_URL,
       {
         method: "POST",
         headers: {
@@ -339,7 +337,9 @@ Rules:
           Authorization: `Bearer ${openaiKey}`,
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          // "none": no reasoning tokens eating the 300-token cap, and the
+          // effort at which temperature is still accepted.
+          ...openAIChatParams({ reasoningEffort: "none", temperature: 0.2, maxTokens: 300 }),
           messages: [
             {
               role: "system",
@@ -348,9 +348,7 @@ Rules:
             },
             { role: "user", content: prompt },
           ],
-          temperature: 0.2,
           response_format: { type: "json_object" },
-          max_tokens: 300,
         }),
       }
     );
@@ -368,9 +366,7 @@ Rules:
 
     const tokensIn = data.usage?.prompt_tokens ?? 0;
     const tokensOut = data.usage?.completion_tokens ?? 0;
-    const costUsd =
-      (tokensIn / 1_000_000) * GPT4O_MINI_INPUT_PER_M +
-      (tokensOut / 1_000_000) * GPT4O_MINI_OUTPUT_PER_M;
+    const costUsd = priceLlmCall(OPENAI_MODEL, openAIUsage(data.usage));
 
     return {
       summary: parsed.summary || "Session occurred but summary unavailable.",

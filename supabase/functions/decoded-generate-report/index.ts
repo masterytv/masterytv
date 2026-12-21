@@ -12,7 +12,7 @@
  *   2. Load scores from assessment_scores
  *   3. Classify voice from archetype_base → voiceId (map lookup)
  *   4. Evaluate tone modifiers from clinical instrument scores
- *   5. Generate v2 sections sequentially with GPT-4o (Claude Sonnet fallback)
+ *   5. Generate v2 sections sequentially with OPENAI_MODEL (gpt-6-luna; Claude Sonnet fallback)
  *   6. Progressive save after each section
  *   7. Update report with voice_profile and final sections
  *
@@ -25,16 +25,29 @@ import { createSupabaseClient, createSupabaseClientWithAuth } from "../_shared/s
 import { handleCors, getCorsHeaders } from "../_shared/cors.ts";
 import { errorResponse, jsonResponse, logError, withRetry, isRetryableError } from "../_shared/errors.ts";
 import { callClaudeJson } from "../_shared/anthropic.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import {
+  OPENAI_CHAT_URL,
+  OPENAI_MODEL,
+  openAIChatParams,
+  stripBoldMarkers,
+  type ReasoningEffort,
+} from "../_shared/openai-model.ts";
 
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-4o";
+const OPENAI_API_URL = OPENAI_CHAT_URL;
+const MODEL = OPENAI_MODEL;
+// "none": side-by-side 2026-12-21 (gpt-4o vs gpt-6-luna none/low vs
+// gpt-6.1-terra, 3 profiles x 2 sections) — luna at "none" matched or beat
+// gpt-4o on every section, "low" added nothing visible, and "none" is the only
+// effort that keeps temperature and leaves the whole section cap for output.
+const REASONING_EFFORT: ReasoningEffort = "none";
 const MAX_TOKENS_PER_SECTION = 3000;
 
 /**
  * Cost per call, following the shared calculateCost(usage, isFallback)
- * convention (isFallback=true = Claude Sonnet rates). Local because the
- * shared helper prices the coach's gpt-4o-mini primary; reports run gpt-4o.
- * gpt-4o: $2.50/$10 per MTok. Claude Sonnet: $3/$15 per MTok.
+ * convention (isFallback=true = Claude Sonnet rates). The OpenAI side prices
+ * from llm-cost.ts at OPENAI_MODEL's rate (gpt-6-luna $0.10/$0.50 per MTok).
+ * Claude Sonnet: $3/$15 per MTok.
  */
 function calculateReportCost(
   usage: { input_tokens: number; output_tokens: number },
@@ -43,7 +56,7 @@ function calculateReportCost(
   if (isFallback) {
     return (usage.input_tokens / 1_000_000) * 3 + (usage.output_tokens / 1_000_000) * 15;
   }
-  return (usage.input_tokens / 1_000_000) * 2.5 + (usage.output_tokens / 1_000_000) * 10;
+  return priceLlmCall(OPENAI_MODEL, usage);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1057,7 +1070,7 @@ Write the ${template.sectionId} "${template.title}" section.`;
   }
 
   // Final save — generation_model records what actually generated this report
-  // ("gpt-4o", "claude-sonnet-4-6", or both joined when a run fell back mid-way).
+  // ("gpt-6-luna", "claude-sonnet-4-6", or both joined when a run fell back mid-way).
   const modelsUsed = [...usageByModel.keys()].join("+") || MODEL;
   await supabase
     .from("assessment_reports")
@@ -1570,7 +1583,7 @@ interface LlmJsonResult {
 }
 
 /**
- * Call OpenAI GPT-4o with JSON response format.
+ * Call OpenAI (OPENAI_MODEL) with JSON response format.
  */
 async function callOpenAI(
   apiKey: string,
@@ -1584,14 +1597,16 @@ async function callOpenAI(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: MODEL,
+      ...openAIChatParams({
+        reasoningEffort: REASONING_EFFORT,
+        temperature: 0.7,
+        maxTokens: MAX_TOKENS_PER_SECTION,
+      }),
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      max_tokens: MAX_TOKENS_PER_SECTION,
       response_format: { type: "json_object" },
-      temperature: 0.7,
     }),
     signal: AbortSignal.timeout(60000), // 60s per section
   });
@@ -1609,7 +1624,7 @@ async function callOpenAI(
   }
 
   return {
-    json: JSON.parse(content),
+    json: stripBoldMarkers(JSON.parse(content)),
     usage: {
       input_tokens: data.usage?.prompt_tokens ?? 0,
       output_tokens: data.usage?.completion_tokens ?? 0,

@@ -22,7 +22,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireCronSecret } from "../_shared/cron-auth.ts";
 import { createSupabaseClient } from "../_shared/supabase.ts";
-import { calculateCost } from "../_shared/anthropic.ts";
+import { priceLlmCall } from "../_shared/llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, openAIUsage } from "../_shared/openai-model.ts";
 import { resolveProgram } from "../_shared/resolve-program.ts";
 import { brandForProgram } from "../_shared/brands.ts";
 
@@ -237,7 +238,7 @@ Generate a warm, specific monthly progress review. Return JSON:
 TONE: Warm, celebratory, but honest. Like a trusted coach reflecting on a journey together.`;
 
   const response = await fetch(
-    "https://api.openai.com/v1/chat/completions",
+    OPENAI_CHAT_URL,
     {
       method: "POST",
       headers: {
@@ -245,11 +246,13 @@ TONE: Warm, celebratory, but honest. Like a trusted coach reflecting on a journe
         Authorization: `Bearer ${openaiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o",
+        // "none": side-by-side 2026-12-21 (gpt-4o vs gpt-6-luna none/low vs
+        // gpt-6.1-terra) — luna at "none" matched or beat gpt-4o, "low" added
+        // nothing visible, and "none" is the only effort that keeps
+        // temperature 0.7 and leaves the whole 2000-token cap for the output.
+        ...openAIChatParams({ reasoningEffort: "none", temperature: 0.7, maxTokens: 2000 }),
         messages: [{ role: "user", content: reviewPrompt }],
-        temperature: 0.7,
         response_format: { type: "json_object" },
-        max_tokens: 2000,
       }),
     }
   );
@@ -303,15 +306,12 @@ TONE: Warm, celebratory, but honest. Like a trusted coach reflecting on a journe
   // ── 7. Log cost ──
   const tokensIn = data.usage?.prompt_tokens ?? 0;
   const tokensOut = data.usage?.completion_tokens ?? 0;
-  const costUsd = calculateCost({
-    input_tokens: tokensIn,
-    output_tokens: tokensOut,
-  });
+  const costUsd = priceLlmCall(OPENAI_MODEL, openAIUsage(data.usage));
 
   await supabase.from("cost_tracking").insert({
     user_id: userId,
     purpose: FUNCTION_NAME,
-    model: "gpt-4o",
+    model: OPENAI_MODEL,
     tokens_in: tokensIn,
     tokens_out: tokensOut,
     cost_usd: costUsd,

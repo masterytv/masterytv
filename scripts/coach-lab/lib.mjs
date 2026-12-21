@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import { OPENAI_MODEL, openAIChatParams } from "./openai-model.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -23,12 +24,16 @@ export function loadKey(name) {
       if (m) return m[1].trim().replace(/^["']|["']$/g, "");
     } catch { /* ignore */ }
   }
-  return process.env[name] ?? null; // CI / cloud sessions supply keys via the environment
+  // Fall back to the process environment (CI, cloud sessions without .env.local).
+  return process.env[name]?.trim() || null;
 }
 
 export const CLAUDE_MODEL = "claude-sonnet-4-6"; // relationship coach (forceClaude)
 export const HAIKU_MODEL = "claude-haiku-4-5-20251001";
-export const OPENAI_MODELS = { openai: "gpt-4o-mini", gpt4o: "gpt-4o" };
+// "openai" = what production's OpenAI primary runs (OPENAI_MODEL, gpt-6-luna).
+// "gpt4o" = the retired previous model, kept for before/after A/Bs until its
+// 2027-01-14 shutdown. "terra" = gpt-6.1-terra, the larger alternative.
+export const OPENAI_MODELS = { openai: OPENAI_MODEL, gpt4o: "gpt-4o", terra: "gpt-6.1-terra" };
 export const MAX_TOKENS = 700;
 const SEP = "\n\n---\n\n";
 
@@ -94,14 +99,14 @@ async function callOpenAI(model, system, messages) {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ model, max_tokens: MAX_TOKENS, messages: [{ role: "system", content: system }, ...messages] }),
+    body: JSON.stringify({ ...openAIChatParams({ model, maxTokens: MAX_TOKENS }), messages: [{ role: "system", content: system }, ...messages] }),
   });
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return (data.choices?.[0]?.message?.content ?? "").trim();
 }
 
-/** modelKey: 'claude' | 'openai' | 'gpt4o'. messages = full [{role,content}] array. */
+/** modelKey: 'claude' | 'openai' | 'gpt4o' | 'terra'. messages = full [{role,content}] array. */
 export async function callModel(modelKey, { system, messages }) {
   if (modelKey === "claude") return callClaude(CLAUDE_MODEL, system, messages);
   return callOpenAI(OPENAI_MODELS[modelKey] ?? OPENAI_MODELS.openai, system, messages);

@@ -19,6 +19,8 @@
 import { createSupabaseClient } from "./supabase.ts";
 import { FREE_TIER_DAILY_LIMIT as FREE_TIER_LIMITS } from "./message-limits.ts";
 import { callClaude, calculateCost } from "./anthropic.ts";
+import { priceLlmCall } from "./llm-cost.ts";
+import { OPENAI_CHAT_URL, OPENAI_MODEL, openAIChatParams, openAIUsage } from "./openai-model.ts";
 import { assemblePrompt } from "./prompt-assembler.ts";
 import { resolveConversationProgram } from "./resolve-program.ts";
 import {
@@ -406,7 +408,7 @@ export async function processCoachMessage(
   }
 
   // ── 7. Store coach response ──
-  // GPT-4o-mini is primary; Claude is the fallback (anthropic.ts). A Claude
+  // OpenAI (OPENAI_MODEL) is primary; Claude is the fallback (anthropic.ts). A Claude
   // model name therefore means we fell back — and calculateCost's second arg
   // means "Claude rates". (This was inverted before 2026-07-02, mispricing
   // cost_tracking ~20x in both directions.)
@@ -623,7 +625,7 @@ const MIN_MESSAGES_FOR_SUMMARY = 6;
 /**
  * Summarize an ended conversation session in the background.
  * Called when resolveConversation() detects a timeout and creates a new session.
- * Uses GPT-4o-mini for cost efficiency.
+ * Uses OPENAI_MODEL for cost efficiency.
  */
 async function summarizeEndedSession(
   supabase: ReturnType<typeof createSupabaseClient>,
@@ -678,7 +680,7 @@ async function summarizeEndedSession(
       )
       .join("\n\n");
 
-    // Call GPT-4o-mini
+    // Call the OpenAI model
     const openaiKey = Deno.env.get("OPENAI_API_KEY");
     if (!openaiKey) {
       console.warn("[channel-router] OPENAI_API_KEY not set, skipping summary");
@@ -707,7 +709,7 @@ Rules:
 - Return ONLY valid JSON`;
 
     const response = await fetch(
-      "https://api.openai.com/v1/chat/completions",
+      OPENAI_CHAT_URL,
       {
         method: "POST",
         headers: {
@@ -715,7 +717,9 @@ Rules:
           Authorization: `Bearer ${openaiKey}`,
         },
         body: JSON.stringify({
-          model: "gpt-4o-mini",
+          // "none": no reasoning tokens eating the 300-token cap, and the
+          // effort at which temperature is still accepted.
+          ...openAIChatParams({ reasoningEffort: "none", temperature: 0.2, maxTokens: 300 }),
           messages: [
             {
               role: "system",
@@ -724,9 +728,7 @@ Rules:
             },
             { role: "user", content: prompt },
           ],
-          temperature: 0.2,
           response_format: { type: "json_object" },
-          max_tokens: 300,
         }),
       }
     );
@@ -768,13 +770,12 @@ Rules:
     // Log cost
     const tokensIn = data.usage?.prompt_tokens ?? 0;
     const tokensOut = data.usage?.completion_tokens ?? 0;
-    const costUsd =
-      (tokensIn / 1_000_000) * 0.15 + (tokensOut / 1_000_000) * 0.6;
+    const costUsd = priceLlmCall(OPENAI_MODEL, openAIUsage(data.usage));
 
     await supabase.from("cost_tracking").insert({
       user_id: userId,
       purpose: "session-summarizer",
-      model: "gpt-4o-mini",
+      model: OPENAI_MODEL,
       tokens_in: tokensIn,
       tokens_out: tokensOut,
       cost_usd: costUsd,

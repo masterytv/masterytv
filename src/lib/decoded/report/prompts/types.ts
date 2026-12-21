@@ -264,7 +264,7 @@ export interface WellnessRadarViz {
   };
 }
 
-/** Score data package sent to GPT-4o for a given section */
+/** Score data package sent to the report LLM for a given section */
 export interface SectionScoreData {
   sectionId: SectionId;
   archetype: {
