@@ -23,7 +23,7 @@ export function loadKey(name) {
       if (m) return m[1].trim().replace(/^["']|["']$/g, "");
     } catch { /* ignore */ }
   }
-  return null;
+  return process.env[name] ?? null; // CI / cloud sessions supply keys via the environment
 }
 
 export const CLAUDE_MODEL = "claude-sonnet-4-6"; // relationship coach (forceClaude)
